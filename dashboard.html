@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Federated Learning Performance Dashboard</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/3.7.1/chart.min.js"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 0;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background-color: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 0 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            text-align: center;
+            color: #333;
+            margin-bottom: 30px;
+        }
+        .chart-container {
+            width: 100%;
+            margin-bottom: 30px;
+        }
+        .chart-row {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 20px;
+        }
+        .chart-box {
+            flex: 1;
+            margin: 0 10px;
+            background-color: white;
+            padding: 15px;
+            border-radius: 8px;
+            box-shadow: 0 0 5px rgba(0,0,0,0.1);
+        }
+        .loading {
+            text-align: center;
+            font-size: 18px;
+            margin: 50px 0;
+        }
+        .error {
+            color: red;
+            text-align: center;
+            margin: 20px 0;
+        }
+        .method-selector {
+            margin-bottom: 20px;
+            text-align: center;
+        }
+        select {
+            padding: 8px 15px;
+            border-radius: 4px;
+            border: 1px solid #ddd;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 20px;
+        }
+        th, td {
+            border: 1px solid #ddd;
+            padding: 8px;
+            text-align: center;
+        }
+        th {
+            background-color: #f2f2f2;
+        }
+        tr:nth-child(even) {
+            background-color: #f9f9f9;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Federated Learning Per Round Performance</h1>
+        
+        <div class="method-selector">
+            <label for="method-select">Select Active Learning Method:</label>
+            <select id="method-select" onchange="loadMethodData()">
+                <option value="all" selected>All Methods Comparison</option>
+                <option value="entropysampling">Entropy Sampling</option>
+                <option value="marginsampling">Margin Sampling</option>
+                <option value="randomsampling">Random Sampling</option>
+                <option value="leastconfidence">Least Confidence Sampling</option>
+            </select>
+        </div>
+        
+        <div id="loading" class="loading">Loading metrics data...</div>
+        <div id="error" class="error" style="display: none;"></div>
+        
+        <div id="charts-container" style="display: none;">
+            <div class="chart-row">
+                <div class="chart-box">
+                    <canvas id="accuracyChart"></canvas>
+                </div>
+                <div class="chart-box">
+                    <canvas id="clientsChart"></canvas>
+                </div>
+            </div>
+            
+            <div class="chart-row">
+                <div class="chart-box">
+                    <canvas id="f1Chart"></canvas>
+                </div>
+                <div class="chart-box">
+                    <canvas id="precisionRecallChart"></canvas>
+                </div>
+            </div>
+            
+            <div class="chart-row">
+                <div class="chart-box">
+                    <canvas id="samplesChart"></canvas>
+                </div>
+            </div>
+            
+            <div id="metrics-table-container">
+                <h2>Detailed Metrics by Round</h2>
+                <table id="metrics-table">
+                    <thead>
+                        <tr>
+                            <th>Round</th>
+                            <th>Global Accuracy</th>
+                            <th>F1 Score</th>
+                            <th>Precision</th>
+                            <th>Recall</th>
+                            <th>Best Client</th>
+                            <th>Worst Client</th>
+                            <th>Labeled Samples</th>
+                        </tr>
+                    </thead>
+                    <tbody id="metrics-table-body">
+                        <!-- Data will be populated here -->
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Charts objects
+        let charts = {
+            accuracyChart: null,
+            clientsChart: null,
+            f1Chart: null, 
+            precisionRecallChart: null,
+            samplesChart: null
+        };
+        
+        // Colors for different methods
+        const methodColors = {
+            entropysampling: 'rgba(54, 162, 235, 0.7)',
+            marginsampling: 'rgba(255, 99, 132, 0.7)',
+            randomsampling: 'rgba(75, 192, 192, 0.7)',
+            leastconfidence: 'rgba(255, 159, 64, 0.7)'
+        };
+        
+        // Load data for a specific method or all methods comparison
+        function loadMethodData() {
+            const method = document.getElementById('method-select').value;
+            
+            document.getElementById('loading').style.display = 'block';
+            document.getElementById('charts-container').style.display = 'none';
+            document.getElementById('error').style.display = 'none';
+            
+            if (method === 'all') {
+                loadAllMethodsData();
+            } else {
+                loadSingleMethodData(method);
+            }
+        }
+        
+        // Load data for a single method
+        function loadSingleMethodData(method) {
+            fetch(`/metrics/${method}`)
+                .then(response => {
+                    if (!response.ok) {
+                        throw new Error(`Could not load data for ${method}`);
+                    }
+                    return response.json();
+                })
+                .then(data => {
+                    displaySingleMethodCharts(data);
+                    displayMetricsTable(data);
+                    document.getElementById('loading').style.display = 'none';
+                    document.getElementById('charts-container').style.display = 'block';
+                })
+                .catch(error => {
+                    document.getElementById('loading').style.display = 'none';
+                    document.getElementById('error').style.display = 'block';
+                    document.getElementById('error').textContent = `Error: ${error.message}`;
+                });
+        }
+        
+        // Load data for all methods comparison
+        function loadAllMethodsData() {
+            fetch('/metrics/all')
+                .then(response => {
+                    if (!response.ok) {
+                        throw new Error('Could not load comparison data');
+                    }
+                    return response.json();
+                })
+                .then(data => {
+                    displayAllMethodsCharts(data);
+                    document.getElementById('metrics-table-container').style.display = 'none';
+                    document.getElementById('loading').style.display = 'none';
+                    document.getElementById('charts-container').style.display = 'block';
+                })
+                .catch(error => {
+                    document.getElementById('loading').style.display = 'none';
+                    document.getElementById('error').style.display = 'block';
+                    document.getElementById('error').textContent = `Error: ${error.message}`;
+                });
+        }
+        
+        // Display charts for a single method
+        function displaySingleMethodCharts(data) {
+            // Clear any existing charts
+            destroyCharts();
+            
+            const ctx1 = document.getElementById('accuracyChart').getContext('2d');
+            charts.accuracyChart = new Chart(ctx1, {
+                type: 'line',
+                data: {
+                    labels: data.rounds,
+                    datasets: [{
+                        label: 'Global Accuracy',
+                        data: data.global_accuracy,
+                        borderColor: methodColors[data.al_method],
+                        backgroundColor: methodColors[data.al_method],
+                        tension: 0.1
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    plugins: {
+                        title: {
+                            display: true,
+                            text: 'Global Accuracy per Round'
+                        }
+                    },
+                    scales: {
+                        y: {
+                            beginAtZero: false,
+                            min: Math.max(0, Math.min(...data.global_accuracy) - 0.05),
+                            max: Math.min(1, Math.max(...data.global_accuracy) + 0.05)
+                        }
+                    }
+                }
+            });
+            
+            const ctx2 = document.getElementById('clientsChart').getContext('2d');
+            charts.clientsChart = new Chart(ctx2, {
+                type: 'line',
+                data: {
+                    labels: data.rounds,
+                    datasets: [{
+                        label: 'Best Client',
+                        data: data.best_clients,
+                        borderColor: 'rgba(75, 192, 192, 0.7)',
+                        backgroundColor: 'rgba(75, 192, 192, 0.7)',
+                        tension: 0.1
+                    },
+                    {
+                        label: 'Worst Client',
+                        data: data.worst_clients,
+                        borderColor: 'rgba(255, 99, 132, 0.7)',
+                        backgroundColor: 'rgba(255, 99, 132, 0.7)',
+                        tension: 0.1
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    plugins: {
+                        title: {
+                            display: true,
+                            text: 'Best and Worst Client Performance'
+                        }
+                    },
+                    scales: {
+                        y: {
+                            beginAtZero: false,
+                            min: Math.max(0, Math.min(...data.worst_clients) - 0.05),
+                            max: Math.min(1, Math.max(...data.best_clients) + 0.05)
+                        }
+                    }
+                }
+            });
+            
+            const ctx3 = document.getElementById('f1Chart').getContext('2d');
+            charts.f1Chart = new Chart(ctx3, {
+                type: 'line',
+                data: {
+                    labels: data.rounds,
+                    datasets: [{
+                        label: 'F1 Score',
+                        data: data.global_f1_score,
+                        borderColor: 'rgba(153, 102, 255, 0.7)',
+                        backgroundColor: 'rgba(153, 102, 255, 0.7)',
+                        tension: 0.1
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    plugins: {
+                        title: {
+                            display: true,
+                            text: 'F1 Score per Round'
+                        }
+                    },
+                    scales: {
+                        y: {
+                            beginAtZero: false,
+                            min: Math.max(0, Math.min(...data.global_f1_score) - 0.05),
+                            max: Math.min(1, Math.max(...data.global_f1_score) + 0.05)
+                        }
+                    }
+                }
+            });
+            
+            const ctx4 = document.getElementById('precisionRecallChart').getContext('2d');
+            charts.precisionRecallChart = new Chart(ctx4, {
+                type: 'line',
+                data: {
+                    labels: data.rounds,
+                    datasets: [{
+                        label: 'Precision',
+                        data: data.global_precision,
+                        borderColor: 'rgba(255, 159, 64, 0.7)',
+                        backgroundColor: 'rgba(255, 159, 64, 0.7)',
+                        tension: 0.1
+                    },
+                    {
+                        label: 'Recall',
+                        data: data.global_recall,
+                        borderColor: 'rgba(255, 205, 86, 0.7)',
+                        backgroundColor: 'rgba(255, 205, 86, 0.7)',
+                        tension: 0.1
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    plugins: {
+                        title: {
+                            display: true,
+                            text: 'Precision and Recall per Round'
+                        }
+                    },
+                    scales: {
+                        y: {
+                            beginAtZero: false,
+                            min: Math.max(0, Math.min(...data.global_precision, ...data.global_recall) - 0.05),
+                            max: Math.min(1, Math.max(...data.global_precision, ...data.global_recall) + 0.05)
+                        }
+                    }
+                }
+            });
+            
+            const ctx5 = document.getElementById('samplesChart').getContext('2d');
+            charts.samplesChart = new Chart(ctx5, {
+                type: 'line',
+                data: {
+                    labels: data.rounds,
+                    datasets: [{
+                        label: 'Labeled Samples',
+                        data: data.num_labeled_samples,
+                        borderColor: 'rgba(201, 203, 207, 0.7)',
+                        backgroundColor: 'rgba(201, 203, 207, 0.7)',
+                        tension: 0.1
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    plugins: {
+                        title: {
+                            display: true,
+                            text: 'Number of Labeled Samples per Round'
+                        }
+                    }
+                }
+            });
+            
+            document.getElementById('metrics-table-container').style.display = 'block';
+        }
+        
+        // Display charts for all methods comparison
+        function displayAllMethodsCharts(data) {
+            // Clear any existing charts
+            destroyCharts();
+            
+            // Create datasets for each method
+            const accuracyDatasets = [];
+            
+            for (const method in methodColors) {
+                if (data[method] && data[method].global_accuracy) {
+                    accuracyDatasets.push({
+                        label: method.charAt(0).toUpperCase() + method.slice(1).replace('sampling', ' Sampling'),
+                        data: data[method].global_accuracy,
+                        borderColor: methodColors[method],
+                        backgroundColor: methodColors[method],
+                        tension: 0.1
+                    });
+                }
+            }
+            
+            const ctx1 = document.getElementById('accuracyChart').getContext('2d');
+            charts.accuracyChart = new Chart(ctx1, {
+                type: 'line',
+                data: {
+                    labels: data.rounds,
+                    datasets: accuracyDatasets
+                },
+                options: {
+                    responsive: true,
+                    plugins: {
+                        title: {
+                            display: true,
+                            text: 'Global Accuracy Comparison'
+                        }
+                    }
+                }
+            });
+            
+            const ctx5 = document.getElementById('samplesChart').getContext('2d');
+            charts.samplesChart = new Chart(ctx5, {
+                type: 'line',
+                data: {
+                    labels: data.rounds,
+                    datasets: [{
+                        label: 'Labeled Samples',
+                        data: data.num_labeled_samples,
+                        borderColor: 'rgba(201, 203, 207, 0.7)',
+                        backgroundColor: 'rgba(201, 203, 207, 0.7)',
+                        tension: 0.1
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    plugins: {
+                        title: {
+                            display: true,
+                            text: 'Number of Labeled Samples per Round'
+                        }
+                    }
+                }
+            });
+            
+            // Create another chart comparing accuracy vs labeled samples
+            const ctx2 = document.getElementById('clientsChart').getContext('2d');
+            const samplesComparisonDatasets = [];
+            
+            for (const method in methodColors) {
+                if (data[method] && data[method].global_accuracy) {
+                    samplesComparisonDatasets.push({
+                        label: method.charAt(0).toUpperCase() + method.slice(1).replace('sampling', ' Sampling'),
+                        data: data[method].global_accuracy.map((acc, i) => ({
+                            x: data.num_labeled_samples[i],
+                            y: acc
+                        })),
+                        borderColor: methodColors[method],
+                        backgroundColor: methodColors[method],
+                        tension: 0.1
+                    });
+                }
+            }
+            
+            charts.clientsChart = new Chart(ctx2, {
+                type: 'scatter',
+                data: {
+                    datasets: samplesComparisonDatasets
+                },
+                options: {
+                    responsive: true,
+                    plugins: {
+                        title: {
+                            display: true,
+                            text: 'Accuracy vs Number of Labeled Samples'
+                        }
+                    },
+                    scales: {
+                        x: {
+                            title: {
+                                display: true,
+                                text: 'Number of Labeled Samples'
+                            }
+                        },
+                        y: {
+                            title: {
+                                display: true,
+                                text: 'Global Accuracy'
+                            }
+                        }
+                    }
+                }
+            });
+            
+            // Hide the unused charts
+            document.getElementById('f1Chart').parentNode.style.display = 'none';
+            document.getElementById('precisionRecallChart').parentNode.style.display = 'none';
+        }
+        
+        // Display metrics table for a single method
+        function displayMetricsTable(data) {
+            const tableBody = document.getElementById('metrics-table-body');
+            tableBody.innerHTML = '';
+            
+            for (let i = 0; i < data.rounds.length; i++) {
+                const row = document.createElement('tr');
+                
+                row.innerHTML = `
+                    <td>${data.rounds[i]}</td>
+                    <td>${data.global_accuracy[i].toFixed(6)}</td>
+                    <td>${data.global_f1_score[i].toFixed(6)}</td>
+                    <td>${data.global_precision[i].toFixed(6)}</td>
+                    <td>${data.global_recall[i].toFixed(6)}</td>
+                    <td>${data.best_clients[i].toFixed(6)}</td>
+                    <td>${data.worst_clients[i].toFixed(6)}</td>
+                    <td>${data.num_labeled_samples[i]}</td>
+                `;
+                
+                tableBody.appendChild(row);
+            }
+        }
+        
+        // Destroy existing charts before creating new ones
+        function destroyCharts() {
+            for (const chart in charts) {
+                if (charts[chart]) {
+                    charts[chart].destroy();
+                    charts[chart] = null;
+                }
+            }
+            
+            // Reset display of chart containers
+            document.querySelectorAll('.chart-box').forEach(box => {
+                box.style.display = 'block';
+            });
+        }
+        
+        // Initialize the dashboard
+        window.onload = function() {
+            loadMethodData();
+        };
+    </script>
+</body>
+</html>
